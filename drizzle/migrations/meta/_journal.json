@@ -29,6 +29,13 @@
       "when": 1795335489535,
       "tag": "0003_teachers_submissions_student_logins",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796091328112,
+      "tag": "0004_student_lockout_and_automatic_school_year",
+      "breakpoints": true
     }
   ]
 }

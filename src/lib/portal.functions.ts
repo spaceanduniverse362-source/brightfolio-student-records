@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { computeClassResults, computeTranscript, publishedMarks, reportCards, type ReportCard } from "./results";
+import { computeClassResults, computeTranscript, publishedMarks, reportCards, type ReportCard, type Transcript } from "./results";
 import { fetchAll, subjectsFor, type Mark, type Student } from "./school";
 
 export type PortalResult =
@@ -9,18 +9,13 @@ export type PortalResult =
       published: { sem1: boolean; sem2: boolean };
       pastYears: { grade: number; annualAverage: number }[];
       cumulativeAverage: number | null;
+      transcript: Transcript;
+      verificationToken: string;
       school: { name: string; local: string; principal: string; registrar: string };
     }
   | { ok: false; error: string };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function sameSecret(a: string, b: string) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
 
 /** Student portal: Student ID + result password -> that student's own published results only. */
 export const getMyResult = createServerFn({ method: "POST" })
@@ -36,18 +31,26 @@ export const getMyResult = createServerFn({ method: "POST" })
     if (!data.code || !data.password) return wrong();
     const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
 
-    const pattern = data.code.replace(/[\\%_]/g, (c) => `\\${c}`);
-    const { data: found } = await db.from("students").select("*").ilike("student_code", pattern).limit(1);
-    const student = found?.[0] as Student | undefined;
-    if (!student || student.status === "transferred") return wrong();
-    const { data: login } = await db.from("student_logins").select("password").eq("student_id", student.id).maybeSingle();
-    if (!login || !sameSecret(login.password.toUpperCase(), data.password)) return wrong();
+    const { data: checked, error: checkError } = await db.rpc("check_student_login", { _code: data.code, _password: data.password });
+    if (checkError) return { ok: false, error: "Sign-in is temporarily unavailable. Please try again later." };
+    const check = checked?.[0];
+    if (check?.locked_until) {
+      await sleep(500);
+      const minutes = Math.max(1, Math.ceil((new Date(check.locked_until).getTime() - Date.now()) / 60000));
+      return { ok: false, error: `Student sign-in temporarily locked. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.` };
+    }
+    if (!check?.authorized || !check.student_id) return wrong();
+    const { data: student, error: studentError } = await db.from("students").select("*").eq("id", check.student_id).maybeSingle();
+    if (studentError || !student) return wrong();
 
-    const [{ data: settings }, { data: subjects }] = await Promise.all([
+    const [{ data: settings }, { data: subjects }, effectiveYear] = await Promise.all([
       db.from("school_settings").select("*").eq("id", 1).maybeSingle(),
       db.from("subjects").select("*").order("sort_order"),
+      db.rpc("current_school_year"),
     ]);
-    const year = settings?.current_academic_year ?? "";
+    if (effectiveYear.error) return { ok: false, error: "Results are temporarily unavailable." };
+    const year = effectiveYear.data ?? settings?.current_academic_year ?? "";
+    const resultYear = student.academic_year || year;
     const passMark = Number(settings?.pass_mark ?? 50);
 
     let classQ = db.from("students").select("*").eq("grade", student.grade).eq("section", student.section).neq("status", "transferred");
@@ -61,26 +64,29 @@ export const getMyResult = createServerFn({ method: "POST" })
       .select("semester")
       .eq("grade", student.grade)
       .eq("section", student.section)
-      .eq("academic_year", year)
+      .eq("academic_year", resultYear)
       .eq("status", "approved");
     const published = { sem1: !!subs?.some((s) => s.semester === 1), sem2: !!subs?.some((s) => s.semester === 2) };
 
     const classMarks = ids.length
-      ? await fetchAll<Mark>((f, t) => db.from("marks").select("*").in("student_id", ids).eq("grade", student.grade).order("id").range(f, t))
+      ? await fetchAll<Mark>((f, t) => db.from("marks").select("*").in("student_id", ids).eq("grade", student.grade).eq("academic_year", resultYear).order("id").range(f, t))
       : [];
     const ownMarks = await fetchAll<Mark>((f, t) => db.from("marks").select("*").eq("student_id", student.id).order("id").range(f, t));
 
     const allSubjects = subjects ?? [];
     const classSubjects = subjectsFor(allSubjects, student.grade, student.grade >= 11 ? student.stream : null);
     const rows = computeClassResults(mates, classSubjects, publishedMarks(classMarks, student.grade, published), student.grade, passMark);
-    const cards = reportCards(rows, classSubjects, passMark, year);
+    const cards = reportCards(rows, classSubjects, passMark, resultYear);
     const card = cards.find((c) => c.student.id === student.id);
     if (!card) return wrong();
 
-    const transcript = computeTranscript(student, allSubjects, publishedMarks(ownMarks, student.grade, published));
+    const { data: approvals, error: approvalsError } = await db.from("result_submissions").select("grade,semester,academic_year").eq("section", student.section).eq("status", "approved").order("grade").limit(1000);
+    if (approvalsError) return { ok: false, error: "Results are temporarily unavailable." };
+    const approved = new Set((approvals ?? []).map((a) => `${a.grade}|${a.semester}|${a.academic_year}`));
+    const transcript = computeTranscript(student, allSubjects, ownMarks.filter((m) => approved.has(`${m.grade}|${m.semester}|${m.academic_year}`)));
     const pastYears = transcript.years
       .filter((y) => y.grade < student.grade && y.annualAverage !== null)
-      .map((y) => ({ grade: y.grade, annualAverage: y.annualAverage! }));
+      .flatMap((y) => y.annualAverage === null ? [] : [{ grade: y.grade, annualAverage: y.annualAverage }]);
 
     return {
       ok: true,
@@ -88,6 +94,8 @@ export const getMyResult = createServerFn({ method: "POST" })
       published,
       pastYears,
       cumulativeAverage: transcript.cumulativeAverage,
+      transcript,
+      verificationToken: student.verification_token,
       school: {
         name: settings?.school_name ?? "Burka Harbu Special Secondary School",
         local: settings?.school_name_local ?? "",

@@ -4,10 +4,15 @@ import { chunk, fetchAll, type Mark, type Student } from "./school";
 
 export const settingsQuery = queryOptions({
   queryKey: ["settings"],
+  refetchInterval: 60_000,
   queryFn: async () => {
-    const { data, error } = await supabase.from("school_settings").select("*").eq("id", 1).maybeSingle();
+    const [{ data, error }, year] = await Promise.all([
+      supabase.from("school_settings").select("*").eq("id", 1).maybeSingle(),
+      supabase.rpc("current_school_year"),
+    ]);
     if (error) throw error;
-    return data;
+    if (year.error) throw year.error;
+    return data ? { ...data, current_academic_year: year.data ?? data.current_academic_year } : null;
   },
 });
 

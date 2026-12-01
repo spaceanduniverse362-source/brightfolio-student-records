@@ -6,6 +6,7 @@ export type Role = "admin" | "registrar" | "teacher";
 export type StaffInfo = {
   userId: string;
   email: string;
+  fullName: string;
   roles: Role[];
   isAdmin: boolean;
   /** Admin or registrar: full records access. */
@@ -23,12 +24,14 @@ export function useStaff() {
       if (!u.user) return null;
       const { data, error } = await supabase.from("user_roles").select("role").eq("user_id", u.user.id);
       if (error) throw error;
+      const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", u.user.id).maybeSingle();
       const roles = (data ?? []).map((r) => r.role as Role);
       const isStaff = roles.includes("admin") || roles.includes("registrar");
       const isTeacher = roles.includes("teacher");
       return {
         userId: u.user.id,
         email: u.user.email ?? "",
+        fullName: profile?.full_name?.trim() ?? "",
         roles,
         isAdmin: roles.includes("admin"),
         isStaff,

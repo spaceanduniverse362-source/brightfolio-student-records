@@ -130,6 +130,7 @@ export type Database = {
       }
       school_settings: {
         Row: {
+          automatic_academic_year: boolean
           current_academic_year: string
           id: number
           pass_mark: number
@@ -140,6 +141,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          automatic_academic_year?: boolean
           current_academic_year?: string
           id?: number
           pass_mark?: number
@@ -150,6 +152,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          automatic_academic_year?: boolean
           current_academic_year?: string
           id?: number
           pass_mark?: number
@@ -163,16 +166,22 @@ export type Database = {
       }
       student_logins: {
         Row: {
+          failed_attempts: number
+          locked_until: string | null
           password: string
           student_id: string
           updated_at: string
         }
         Insert: {
+          failed_attempts?: number
+          locked_until?: string | null
           password?: string
           student_id: string
           updated_at?: string
         }
         Update: {
+          failed_attempts?: number
+          locked_until?: string | null
           password?: string
           student_id?: string
           updated_at?: string
@@ -367,6 +376,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      check_student_login: {
+        Args: { _code: string; _password: string }
+        Returns: {
+          authorized: boolean
+          locked_until: string
+          student_id: string
+        }[]
+      }
       cumulative_averages: {
         Args: never
         Returns: {
@@ -375,6 +392,8 @@ export type Database = {
           years_count: number
         }[]
       }
+      current_school_year: { Args: never; Returns: string }
+      ethiopian_academic_year: { Args: { _date: string }; Returns: string }
       gen_student_password: { Args: never; Returns: string }
       has_role: {
         Args: {

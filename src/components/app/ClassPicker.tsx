@@ -9,6 +9,7 @@ export function ClassPicker({
   onChange,
   sections,
   classes,
+  grades = GRADES,
   children,
 }: {
   value: ClassSelection;
@@ -16,6 +17,7 @@ export function ClassPicker({
   sections?: string[];
   /** When given (teachers), only these classes can be picked. */
   classes?: { grade: number; section: string }[] | undefined;
+  grades?: readonly number[];
   children?: React.ReactNode;
 }) {
   const secs = sections && sections.length ? sections : [...SECTIONS];
@@ -55,7 +57,7 @@ export function ClassPicker({
           }}
         >
           <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
-          <SelectContent>{GRADES.map((g) => <SelectItem key={g} value={String(g)}>Grade {g}</SelectItem>)}</SelectContent>
+          <SelectContent>{grades.map((g) => <SelectItem key={g} value={String(g)}>Grade {g}</SelectItem>)}</SelectContent>
         </Select>
       </Pick>
       <Pick label="Section">

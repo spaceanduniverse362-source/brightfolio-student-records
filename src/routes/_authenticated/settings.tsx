@@ -16,6 +16,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
+import { ethiopianAcademicYear } from "@/lib/documents";
 
 export const Route = createFileRoute("/_authenticated/settings")({
   head: () => ({
@@ -142,8 +144,12 @@ function SchoolDetails({ canEdit }: { canEdit: boolean }) {
   const { data } = useQuery(settingsQuery);
   const [form, setForm] = useState({ school_name: "", school_name_local: "", principal_name: "", registrar_name: "", current_academic_year: "", pass_mark: "50" });
   const [busy, setBusy] = useState(false);
+  const [automaticYear, setAutomaticYear] = useState(true);
   useEffect(() => {
-    if (data) setForm({ school_name: data.school_name, school_name_local: data.school_name_local, principal_name: data.principal_name, registrar_name: data.registrar_name, current_academic_year: data.current_academic_year, pass_mark: String(data.pass_mark) });
+    if (data) {
+      setAutomaticYear(data.automatic_academic_year);
+      setForm({ school_name: data.school_name, school_name_local: data.school_name_local, principal_name: data.principal_name, registrar_name: data.registrar_name, current_academic_year: data.current_academic_year, pass_mark: String(data.pass_mark) });
+    }
   }, [data]);
   async function save() {
     const pm = Number(form.pass_mark);
@@ -156,6 +162,7 @@ function SchoolDetails({ canEdit }: { canEdit: boolean }) {
       principal_name: form.principal_name.trim().slice(0, 100),
       registrar_name: form.registrar_name.trim().slice(0, 100),
       current_academic_year: form.current_academic_year.trim().slice(0, 20),
+      automatic_academic_year: automaticYear,
       pass_mark: pm,
     }).eq("id", 1);
     setBusy(false);
@@ -176,7 +183,16 @@ function SchoolDetails({ canEdit }: { canEdit: boolean }) {
         {f("school_name_local", "School name (Afan Oromo)")}
         {f("principal_name", "Principal (printed on documents)")}
         {f("registrar_name", "Registrar (printed on documents)")}
-        {f("current_academic_year", "Current academic year")}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="automatic-year" className="text-xs text-muted-foreground">Automatic Ethiopian year</Label>
+            <Switch id="automatic-year" checked={automaticYear} disabled={!canEdit} onCheckedChange={(v) => {
+              setAutomaticYear(v);
+              if (v) setForm((f) => ({ ...f, current_academic_year: ethiopianAcademicYear() }));
+            }} />
+          </div>
+          <Input aria-label="Current academic year" value={form.current_academic_year} disabled={!canEdit || automaticYear} onChange={(e) => setForm({ ...form, current_academic_year: e.target.value })} />
+        </div>
         {f("pass_mark", "Pass mark (average out of 100)")}
       </div>
       {canEdit ? (

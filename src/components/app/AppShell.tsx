@@ -19,7 +19,7 @@ import {
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
-import { useStaff } from "@/hooks/use-staff";
+import { useStaff, type StaffInfo } from "@/hooks/use-staff";
 import { settingsQuery } from "@/lib/queries";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -132,10 +132,7 @@ export function AppShell() {
       <aside className="glass-strong fixed inset-y-0 left-0 z-30 hidden w-72 flex-col border-r border-sidebar-border lg:flex print:hidden">
         <Brand />
         <div className="flex-1 overflow-y-auto px-3 py-4">{nav}</div>
-        <div className="border-t border-sidebar-border p-4 text-xs text-muted-foreground">
-          <p className="truncate">{displayLogin(staff.data.email)}</p>
-          <p className="mt-0.5 capitalize text-gold">{staff.data.roles.join(" · ")}</p>
-        </div>
+        <ProfileArea me={me} lock={lock} signOut={signOut} />
       </aside>
 
       <header className="glass-strong sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-glass-border px-4 md:px-6 print:hidden">
@@ -145,9 +142,10 @@ export function AppShell() {
               <Menu />
             </Button>
           </SheetTrigger>
-          <SheetContent side="left" className="glass-strong w-72 p-0">
+          <SheetContent side="left" className="glass-strong flex w-72 flex-col p-0">
             <Brand />
-            <div className="px-3 py-4">{nav}</div>
+            <div className="flex-1 overflow-y-auto px-3 py-4">{nav}</div>
+            <ProfileArea me={me} lock={lock} signOut={signOut} />
           </SheetContent>
         </Sheet>
         <div className="flex items-center gap-2 lg:hidden">
@@ -174,6 +172,31 @@ export function AppShell() {
         <Outlet />
       </main>
     </div>
+  );
+}
+
+function ProfileArea({ me, lock, signOut }: { me: StaffInfo; lock: () => void; signOut: () => Promise<void> }) {
+  const username = displayLogin(me.email);
+  const role = me.isAdmin ? "School administrator" : me.teacherOnly ? "Teacher" : "Registrar";
+  const name = me.fullName || (me.isAdmin ? "Administrator" : me.teacherOnly ? "Teacher" : "Registrar");
+  const initials = name.split(/\s+/).slice(0, 2).map((word) => word.charAt(0)).join("").toUpperCase();
+  return (
+    <section aria-label="Signed-in profile" className="border-t border-sidebar-border px-4 py-4">
+      <div className="flex items-center gap-3">
+        <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-sm font-semibold", me.teacherOnly ? "border-gold/30 bg-gold/10 text-gold" : "border-primary/30 bg-primary/10 text-primary")}>{initials}</span>
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-sm font-semibold leading-snug">{name}</p>
+          <p className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{username}</p>
+        </div>
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <span className={cn("text-[11px] font-medium", me.teacherOnly ? "text-gold" : "text-primary")}>{role}</span>
+        <div className="flex shrink-0 gap-1">
+          <Button variant="ghost" size="icon" onClick={lock} aria-label="Lock session" title="Lock session"><Lock className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="icon" onClick={signOut} aria-label="Sign out of account" title="Sign out"><LogOut className="h-4 w-4" /></Button>
+        </div>
+      </div>
+    </section>
   );
 }
 
