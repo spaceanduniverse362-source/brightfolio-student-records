@@ -67,7 +67,7 @@ function MarksPage() {
   );
   const classSubjects = useMemo(() => subjectsFor(subjects, sel.grade, sel.stream), [subjects, sel]);
   const ids = useMemo(() => classStudents.map((s) => s.id), [classStudents]);
-  const marksQ = useClassMarks(ids, sel.grade);
+  const marksQ = useClassMarks(ids, sel.grade, settings?.current_academic_year ?? "");
 
   useEffect(() => {
     const next: Record<string, string> = {};
@@ -103,6 +103,7 @@ function MarksPage() {
   const ranks = rankBy(rowStats, (r) => r.average);
 
   async function save() {
+    if (locked || !settings?.current_academic_year) return;
     const bad = [...dirty].filter(invalid);
     if (bad.length) return void toast.error("Some marks are outside 0–100. Fix the red cells first.");
     setSaving(true);
@@ -121,7 +122,7 @@ function MarksPage() {
       }
       for (const d of deletes) {
         const { error } = await supabase.from("marks").delete()
-          .eq("student_id", d.student_id).eq("subject_id", d.subject_id).eq("grade", sel.grade).eq("semester", semester);
+          .eq("student_id", d.student_id).eq("subject_id", d.subject_id).eq("grade", sel.grade).eq("semester", semester).eq("academic_year", settings.current_academic_year);
         if (error) throw error;
       }
       await qc.invalidateQueries({ queryKey: ["marks"] });

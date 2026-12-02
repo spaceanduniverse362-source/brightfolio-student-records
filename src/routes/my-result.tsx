@@ -11,6 +11,8 @@ import { STUDENT_SESSION_KEY } from "@/components/app/LoginScreen";
 import { Emblem } from "@/components/app/Emblem";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { TranscriptDocument, TranscriptFormatPicker } from "@/components/app/TranscriptDocument";
+import { hasRoster, type TranscriptFormat } from "@/lib/documents";
 
 export const Route = createFileRoute("/my-result")({
   head: () => ({
@@ -34,6 +36,8 @@ function MyResultPage() {
   const fetchResult = useServerFn(getMyResult);
   const [creds, setCreds] = useState<Creds | null | undefined>(undefined);
   const [downloading, setDownloading] = useState(false);
+  const [transcriptFormat, setTranscriptFormat] = useState<TranscriptFormat>("standard");
+  const [transcriptDownloading, setTranscriptDownloading] = useState(false);
 
   useEffect(() => {
     try {
@@ -51,7 +55,11 @@ function MyResultPage() {
   const q = useQuery({
     queryKey: ["my-result", creds?.code],
     enabled: !!creds,
-    queryFn: () => fetchResult({ data: creds! }),
+    queryFn: () => {
+      if (!creds) throw new Error("Sign in to view your result");
+      return fetchResult({ data: creds });
+    },
+    retry: false,
     staleTime: 60_000,
   });
 
@@ -81,6 +89,17 @@ function MyResultPage() {
   const s = card.student;
   const anyPublished = published.sem1 || published.sem2;
   const avg = card.annual.average;
+  const document = { student: s, transcript: res.transcript, school, passMark: card.passMark, format: transcriptFormat, verifyUrl: `${window.location.origin}/verify/${res.verificationToken}` };
+  const hasTranscript = res.transcript.yearsCompleted > 0;
+
+  async function downloadTranscript() {
+    setTranscriptDownloading(true);
+    try {
+      const pdf = await import("@/lib/pdf");
+      pdf.downloadBlob(await pdf.transcriptPdf(document), `transcript-${s.student_code}-${transcriptFormat}.pdf`);
+    } catch { toast.error("Could not create the transcript PDF"); }
+    finally { setTranscriptDownloading(false); }
+  }
 
   async function download() {
     if (!res?.ok) return;
@@ -98,7 +117,7 @@ function MyResultPage() {
   return (
     <div className="min-h-screen px-4 py-8 md:py-12">
       <div className="mx-auto max-w-4xl">
-        <div className="mb-6 flex items-center justify-between gap-3">
+        <div className="mb-6 flex items-center justify-between gap-3 print:hidden">
           <div className="flex items-center gap-3">
             <Emblem className="h-12 w-12" />
             <div>
@@ -109,7 +128,7 @@ function MyResultPage() {
           <Button variant="outline" size="sm" onClick={signOut}><LogOut /> Sign out</Button>
         </div>
 
-        <div className="frame-azure rounded-[2rem] animate-float-in">
+        <div className="frame-azure rounded-[2rem] animate-float-in print:hidden">
           <div className="rounded-[1.65rem] bg-gradient-azure-soft p-6 md:p-10">
             <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
               <div>
@@ -142,10 +161,10 @@ function MyResultPage() {
                   <Tile icon={TrendingUp} label="Total" value={fmt(card.annual.total)} sub={`Sem I ${fmt(card.sem1.total)} · Sem II ${fmt(card.sem2.total)}`} />
                   <Tile
                     icon={Award}
-                    label="Result"
-                    value={card.pass === null ? "—" : card.pass ? "Passed" : "Not passed"}
-                    sub={`Pass mark ${card.passMark}`}
-                    tone={card.pass === null ? undefined : card.pass ? "good" : "bad"}
+                    label={hasRoster(s.grade) ? "Result" : "Record"}
+                    value={!hasRoster(s.grade) ? "Grade 12" : card.pass === null ? "—" : card.pass ? "Passed" : "Not passed"}
+                    sub={hasRoster(s.grade) ? `Pass mark ${card.passMark}` : "National examination year"}
+                    tone={!hasRoster(s.grade) || card.pass === null ? undefined : card.pass ? "good" : "bad"}
                   />
                 </div>
 
@@ -210,7 +229,7 @@ function MyResultPage() {
               </div>
             )}
 
-            {anyPublished && (
+            {anyPublished && hasRoster(s.grade) && (
               <div className="mt-8 flex justify-end">
                 <Button onClick={download} disabled={downloading} className="bg-gradient-azure text-azure-foreground">
                   {downloading ? <Loader2 className="animate-spin" /> : <Download />} Download my report card (PDF)
@@ -219,6 +238,16 @@ function MyResultPage() {
             )}
           </div>
         </div>
+        {hasTranscript && <section className="mt-10">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 print:hidden">
+            <h2 className="text-2xl font-semibold">My transcript</h2>
+            <div className="flex w-full flex-wrap gap-3 sm:w-auto">
+              <TranscriptFormatPicker value={transcriptFormat} onChange={setTranscriptFormat} />
+              <Button onClick={downloadTranscript} disabled={transcriptDownloading}>{transcriptDownloading ? <Loader2 className="animate-spin" /> : <Download />} Transcript PDF</Button>
+            </div>
+          </div>
+          <TranscriptDocument {...document} />
+        </section>}
       </div>
     </div>
   );

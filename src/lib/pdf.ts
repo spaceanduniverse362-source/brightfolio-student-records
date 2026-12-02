@@ -7,6 +7,8 @@ import emblemInk from "@/assets/emblem-ink.png.asset.json";
 import { GRADE_SCALE } from "./grading";
 import { fmt, ordinal, type ClassResultRow, type Period, type ReportCard } from "./results";
 import { classLabel, genderLabel, streamLabel, type Subject } from "./school";
+import { hasRoster, transcriptSchoolName } from "./documents";
+import type { TranscriptDocumentProps } from "@/components/app/TranscriptDocument";
 
 type RGB = [number, number, number];
 const NAVY: RGB = [11, 26, 63];
@@ -33,7 +35,8 @@ async function rasterize(url: string, size: number, type: "image/jpeg" | "image/
   const c = document.createElement("canvas");
   c.width = size;
   c.height = Math.round((img.naturalHeight / img.naturalWidth) * size);
-  const ctx = c.getContext("2d")!;
+  const ctx = c.getContext("2d");
+  if (!ctx) throw new Error("Image conversion is unavailable");
   ctx.drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL(type, 0.85);
 }
@@ -256,6 +259,7 @@ function pdfName(card: ReportCard) {
 }
 
 export async function reportCardsPdf(cards: ReportCard[], school: DocSchool): Promise<Blob> {
+  if (cards.some((c) => !hasRoster(c.student.grade))) throw new Error("Grade 12 receives transcripts, not report cards");
   const [lib, img] = await Promise.all([libs(), loadImages()]);
   const doc = new lib.jsPDF({ unit: "mm", format: "a4", compress: true });
   cards.forEach((c, i) => {
@@ -271,12 +275,14 @@ export async function reportCardsZip(
   school: DocSchool,
   onProgress?: (done: number, total: number) => void,
 ): Promise<Blob> {
+  if (groups.some((g) => g.cards.some((c) => !hasRoster(c.student.grade)))) throw new Error("Grade 12 receives transcripts, not report cards");
   const [lib, img, { default: JSZip }] = await Promise.all([libs(), loadImages(), import("jszip")]);
   const zip = new JSZip();
   const total = groups.reduce((a, g) => a + g.cards.length, 0);
   let done = 0;
   for (const g of groups) {
-    const folder = groups.length > 1 ? zip.folder(g.folder)! : zip;
+    const folder = groups.length > 1 ? zip.folder(g.folder) : zip;
+    if (!folder) throw new Error("Could not create the class folder");
     for (const c of g.cards) {
       const doc = new lib.jsPDF({ unit: "mm", format: "a4", compress: true });
       drawReportCard(doc, lib, img, c, school);
@@ -305,6 +311,7 @@ export async function rosterPdf(input: {
   passMark: number;
   school: DocSchool;
 }): Promise<Blob> {
+  if (!hasRoster(input.grade)) throw new Error("Grade 12 receives transcripts, not rosters");
   const { rows, subjects, period, passMark, school } = input;
   const [lib, img] = await Promise.all([libs(), loadImages()]);
   const doc = new lib.jsPDF({ unit: "mm", format: "a4", orientation: "landscape", compress: true });
@@ -320,13 +327,9 @@ export async function rosterPdf(input: {
     return a === null ? null : a >= passMark;
   };
 
-  frame(doc);
-  watermark(doc, lib, img, 130);
-  banner(
-    doc, img, school, `${PERIOD_TITLE[period]} MASTER ROSTER`,
-    `${classLabel(input.grade, input.section, input.stream).replace(/·/g, "-")} - Academic year ${input.academicYear}`,
-    `${input.grade}${input.section}`,
-  );
+  const palette = documentPalette();
+  quietFrame(doc, palette);
+  quietBanner(doc, img, school.name, `${PERIOD_TITLE[period]} MASTER ROSTER`, `${classLabel(input.grade, input.section, input.stream).replace(/·/g, "-")} - Academic year ${input.academicYear}`, palette, true);
   const subjectCols = subjects.length;
   lib.autoTable(doc, {
     startY: 50,
@@ -342,9 +345,9 @@ export async function rosterPdf(input: {
         n(p.total), n(p.average, 2), p.rank ? String(p.rank) : "-", pass === null ? "-" : pass ? "Pass" : "Fail",
       ];
     }),
-    styles: { font: "helvetica", fontSize: 7.2, cellPadding: 1.1, lineColor: NAVY, lineWidth: 0.15, textColor: INK, halign: "center", valign: "middle" },
-    headStyles: { fillColor: BLUE, textColor: [255, 255, 255], fontStyle: "bold" },
-    alternateRowStyles: { fillColor: ROW },
+    styles: { font: "helvetica", fontSize: 7.2, cellPadding: 1.3, lineColor: palette.rule, lineWidth: 0.15, textColor: palette.ink, halign: "center", valign: "middle" },
+    headStyles: { fillColor: palette.tint, textColor: palette.accent, fontStyle: "bold" },
+    alternateRowStyles: { fillColor: palette.paper },
     columnStyles: { 0: { cellWidth: 7 }, 1: { cellWidth: 17 }, 2: { halign: "left", cellWidth: 44 }, 3: { cellWidth: 7 } },
     didParseCell: (d) => {
       if (d.section !== "body") return;
@@ -358,21 +361,17 @@ export async function rosterPdf(input: {
         }
       }
       if (col >= total) d.cell.styles.fontStyle = "bold";
-      if (col === total + 2 && ["1", "2", "3"].includes(String(d.cell.raw))) {
-        d.cell.styles.fillColor = GOLD;
-        d.cell.styles.textColor = [255, 255, 255];
-      }
       if (col === total + 3) d.cell.styles.textColor = d.cell.raw === "Pass" ? GREEN : d.cell.raw === "Fail" ? RED : INK;
     },
     didDrawPage: () => {
-      if (doc.getCurrentPageInfo().pageNumber > 1) frame(doc);
+      if (doc.getCurrentPageInfo().pageNumber > 1) quietFrame(doc, palette);
     },
   });
 
   let y = finalY(doc) + 6;
   if (y > 165) {
     doc.addPage();
-    frame(doc);
+    quietFrame(doc, palette);
     y = 20;
   }
   const m = rows.filter((r) => r.student.gender === "M");
@@ -390,7 +389,7 @@ export async function rosterPdf(input: {
       ["Failed", String(m.length - passed(m)), String(f.length - passed(f)), String(rows.length - passed(rows))],
     ],
     styles: { fontSize: 7.5, cellPadding: 1.2, lineColor: NAVY, lineWidth: 0.15, halign: "center" },
-    headStyles: { fillColor: NAVY, textColor: [255, 255, 255] },
+    headStyles: { fillColor: palette.tint, textColor: palette.accent },
     columnStyles: { 0: { halign: "left", fontStyle: "bold" } },
   });
   doc.setPage(doc.getNumberOfPages());
@@ -415,6 +414,133 @@ export async function rosterPdf(input: {
   for (let p = 1; p <= doc.getNumberOfPages(); p++) {
     doc.setPage(p);
     footer(doc, `${school.name} - Pass mark ${passMark} - Page ${p} of ${doc.getNumberOfPages()} - Generated ${new Date().toLocaleDateString()}`);
+  }
+  return doc.output("blob");
+}
+
+type DocumentPalette = { paper: RGB; ink: RGB; accent: RGB; tint: RGB; rule: RGB; muted: RGB };
+/** Canvas converts the existing CSS document tokens for jsPDF's RGB API. */
+function documentPalette(): DocumentPalette {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("PDF colors are unavailable");
+  const css = getComputedStyle(document.documentElement);
+  const color = (name: string): RGB => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = css.getPropertyValue(name).trim();
+    ctx.fillRect(0, 0, 1, 1);
+    const pixel = ctx.getImageData(0, 0, 1, 1).data;
+    return [pixel[0] ?? 0, pixel[1] ?? 0, pixel[2] ?? 0];
+  };
+  return { paper: color("--paper"), ink: color("--paper-foreground"), accent: color("--paper-accent"), tint: color("--paper-tint"), rule: color("--paper-rule"), muted: color("--paper-muted") };
+}
+
+function quietFrame(doc: Doc, palette: DocumentPalette) {
+  doc.setDrawColor(...palette.rule);
+  doc.setLineWidth(0.3);
+  doc.rect(8, 8, doc.internal.pageSize.getWidth() - 16, doc.internal.pageSize.getHeight() - 16);
+}
+
+function quietBanner(doc: Doc, img: Images, name: string, title: string, sub: string, palette: DocumentPalette, emblem: boolean) {
+  const w = doc.internal.pageSize.getWidth();
+  if (emblem) doc.addImage(img.ink, "PNG", 15, 15, 22, 22, "quiet-ink", "FAST");
+  doc.setTextColor(...palette.accent);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(13);
+  doc.text(name, w / 2, 22, { align: "center" });
+  doc.setFontSize(10);
+  doc.text(title, w / 2, 30, { align: "center" });
+  doc.setTextColor(...palette.muted);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.text(sub, w / 2, 37, { align: "center" });
+  doc.setDrawColor(...palette.rule);
+  doc.line(14, 43, w - 14, 43);
+}
+
+export async function transcriptPdf(input: TranscriptDocumentProps): Promise<Blob> {
+  const [lib, img, qr] = await Promise.all([libs(), loadImages(), import("qrcode")]);
+  const palette = documentPalette();
+  const doc = new lib.jsPDF({ unit: "mm", format: "a4", compress: true });
+  const variants = input.format === "combined" ? [false, true] : [input.format === "scholarship"];
+  const qrImage = input.verifyUrl ? await qr.toDataURL(input.verifyUrl, { width: 200, margin: 0 }) : null;
+  for (const [index, scholarship] of variants.entries()) {
+    if (index) doc.addPage();
+    const { student, transcript, school } = input;
+    const name = transcriptSchoolName(school.name, scholarship);
+    quietFrame(doc, palette);
+    quietBanner(doc, img, name, scholarship ? "ACADEMIC TRANSCRIPT - SCHOLARSHIP APPLICATIONS" : "OFFICIAL ACADEMIC TRANSCRIPT", "Secondary school cumulative record - Grades 9-12", palette, !scholarship);
+    doc.setFontSize(9);
+    doc.setTextColor(...palette.ink);
+    doc.setFont("helvetica", "bold");
+    doc.text(doc.splitTextToSize(student.full_name, 150), 14, 50);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.text(`Student ID: ${student.student_code}   |   ${genderLabel(student.gender)}   |   Grade ${student.grade}${student.section}`, 14, 57);
+    doc.text(`Stream: ${streamLabel(student.stream)}`, 14, 62);
+    if (qrImage) doc.addImage(qrImage, "PNG", 178, 46, 17, 17);
+    const baseStyles = { font: "helvetica", fontSize: 8, cellPadding: 1.5, lineColor: palette.rule, lineWidth: 0.15, textColor: palette.ink };
+    const headStyles = { fillColor: palette.tint, textColor: palette.accent, fontStyle: "bold" as const };
+    let bottom = 70;
+    if (scholarship) {
+      const subjects = [...new Map(transcript.years.flatMap((y) => y.rows.map((r) => [r.subject.id, r.subject] as const))).values()];
+      lib.autoTable(doc, {
+        startY: 70, margin: { left: 14, right: 14 }, theme: "grid",
+        head: [["Subject", ...transcript.years.map((y) => `Grade ${y.grade}\n${y.academicYear || "-"}`)]],
+        body: subjects.map((s) => [s.name, ...transcript.years.map((y) => n(y.rows.find((r) => r.subject.id === s.id)?.annual))]),
+        foot: [["Annual average", ...transcript.years.map((y) => n(y.annualAverage, 2))]],
+        styles: baseStyles, headStyles, footStyles: headStyles,
+        columnStyles: { 1: { halign: "center" }, 2: { halign: "center" }, 3: { halign: "center" }, 4: { halign: "center" } },
+      });
+      bottom = finalY(doc);
+    } else {
+      let top = 70;
+      let rowBottom = top;
+      for (const [i, year] of transcript.years.entries()) {
+        if (i > 0 && i % 2 === 0) top = rowBottom + 10;
+        const x = i % 2 === 0 ? 14 : 109;
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(...palette.accent);
+        doc.text(`Grade ${year.grade}   ${year.academicYear}`, x, top - 2);
+        lib.autoTable(doc, {
+          startY: top, margin: { left: x, right: 14, bottom: 45 }, tableWidth: 87, theme: "grid",
+          head: [["Subject", "I", "II", "Avg", "Gr"]],
+          body: year.rows.map((r) => [r.subject.name, n(r.sem1), n(r.sem2), n(r.annual), r.letter ?? "-"]),
+          foot: [["Average", n(year.sem1Average, 2), n(year.sem2Average, 2), n(year.annualAverage, 2), ""]],
+          styles: { ...baseStyles, fontSize: 6.8, cellPadding: 0.9 }, headStyles, footStyles: headStyles,
+          columnStyles: { 0: { cellWidth: 43 }, 1: { halign: "center" }, 2: { halign: "center" }, 3: { halign: "center" }, 4: { halign: "center" } },
+        });
+        rowBottom = Math.max(rowBottom, finalY(doc));
+        bottom = rowBottom;
+      }
+    }
+    if (bottom > 231) { doc.addPage(); quietFrame(doc, palette); bottom = 18; }
+    lib.autoTable(doc, {
+      startY: bottom + 6, margin: { left: 14, right: 14 }, theme: "grid",
+      head: [["Cumulative average", "GPA (4.0)", "Cumulative class rank", "Years recorded"]],
+      body: [[n(transcript.cumulativeAverage, 2), n(transcript.gpa, 2), input.rank?.rank ? `${input.rank.rank} / ${input.rank.of}` : "-", `${transcript.yearsCompleted} / 4`]],
+      styles: { ...baseStyles, halign: "center" }, headStyles,
+    });
+    let y = finalY(doc) + 6;
+    doc.setTextColor(...palette.muted);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.5);
+    const scale = `Scale (out of 100): ${GRADE_SCALE.map((g) => `${g.letter} >=${g.min}`).join("; ")}. Pass mark: ${input.passMark}.`;
+    doc.text(doc.splitTextToSize(scale, 182), 14, y);
+    y += 8;
+    doc.text("Annual average = mean of semester averages; cumulative average = mean of annual averages.", 14, y);
+    if (transcript.yearsCompleted < 4) doc.text(`Record in progress: ${transcript.yearsCompleted} of 4 years recorded.`, 14, y + 5);
+    const signY = Math.min(272, Math.max(255, y + 20));
+    for (const [i, label] of ["Registrar", "Official stamp", "Principal"].entries()) {
+      const x = 17 + i * 63;
+      doc.setDrawColor(...palette.rule);
+      doc.line(x, signY, x + 49, signY);
+      doc.text(label, x + 24.5, signY + 5, { align: "center" });
+      const person = i === 0 ? school.registrar : i === 2 ? school.principal : "";
+      if (person) doc.text(person, x + 24.5, signY - 2, { align: "center" });
+    }
+    footer(doc, `${name} - Valid only with stamp and signatures - BH-TR-${student.student_code}`);
   }
   return doc.output("blob");
 }

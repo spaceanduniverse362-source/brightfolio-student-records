@@ -46,10 +46,13 @@ export async function fetchMarksForStudents(studentIds: string[], grade?: number
   return out;
 }
 
-export function useClassMarks(studentIds: string[], grade: number) {
+export function useClassMarks(studentIds: string[], grade: number, academicYear?: string) {
   return useQuery({
-    queryKey: ["marks", "class", grade, studentIds],
-    queryFn: () => fetchMarksForStudents(studentIds, grade),
+    queryKey: ["marks", "class", grade, academicYear, studentIds],
+    queryFn: async () => {
+      const marks = await fetchMarksForStudents(studentIds, grade);
+      return academicYear === undefined ? marks : marks.filter((m) => m.academic_year === academicYear);
+    },
     enabled: studentIds.length > 0,
   });
 }

@@ -25,6 +25,7 @@ export type Database = {
           subject_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           academic_year?: string
           grade: number
@@ -69,6 +70,7 @@ export type Database = {
           full_name: string | null
           id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -98,6 +100,7 @@ export type Database = {
           submitted_by: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           academic_year: string
           admin_note?: string
@@ -140,6 +143,7 @@ export type Database = {
           school_name_local: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           automatic_academic_year?: boolean
           current_academic_year?: string
@@ -172,6 +176,7 @@ export type Database = {
           student_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           failed_attempts?: number
           locked_until?: string | null
@@ -215,6 +220,7 @@ export type Database = {
           updated_at: string
           verification_token: string
         }
+        ComputedFields: never
         Insert: {
           academic_year?: string
           admission_date?: string | null
@@ -263,6 +269,7 @@ export type Database = {
           sort_order: number
           streams: string[]
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -291,6 +298,7 @@ export type Database = {
           section: string
           teacher_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           grade: number
@@ -324,6 +332,7 @@ export type Database = {
           user_id: string | null
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           full_name: string
@@ -357,6 +366,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -385,16 +395,19 @@ export type Database = {
         }[]
       }
       cumulative_averages: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           cumulative_average: number
           student_id: string
           years_count: number
         }[]
       }
-      current_school_year: { Args: never; Returns: string }
+      current_school_year: { Args: Record<PropertyKey, never>; Returns: string }
       ethiopian_academic_year: { Args: { _date: string }; Returns: string }
-      gen_student_password: { Args: never; Returns: string }
+      gen_student_password: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

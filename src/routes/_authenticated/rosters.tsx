@@ -61,7 +61,7 @@ function RostersPage() {
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
     const f = myClasses?.find((c) => hasRoster(c.grade));
-    if (teacherOnly && f && !myClasses.some((c) => c.grade === sel.grade && c.section === sel.section))
+    if (teacherOnly && f && !myClasses?.some((c) => c.grade === sel.grade && c.section === sel.section))
       setSel({ grade: f.grade, section: f.section, stream: defaultStream(f.grade, f.section) });
   }, [teacherOnly, myClasses, sel.grade, sel.section]);
   const school = {
@@ -101,7 +101,7 @@ function RostersPage() {
       const grade = Number(g);
       const list = active.filter((s) => s.grade === grade && s.section === sec && (s.stream ?? "") === st).sort((a, b) => a.full_name.localeCompare(b.full_name));
       const subs = subjectsFor(subjects, grade, st || null);
-      const r = computeClassResults(list, subs, marks.filter((m) => m.grade === grade), grade, passMark);
+      const r = computeClassResults(list, subs, marks.filter((m) => m.grade === grade && m.academic_year === year), grade, passMark);
       return { folder: `Grade ${grade}${sec}`, cards: reportCards(r, subs, passMark, year) };
     });
     pdf.downloadBlob(await pdf.reportCardsZip(groups, school, (d, t) => setBusy(`school:${d}/${t}`)), `report-cards-whole-school.zip`);
@@ -116,7 +116,7 @@ function RostersPage() {
     [students, sel],
   );
   const classSubjects = useMemo(() => subjectsFor(subjects, sel.grade, sel.stream), [subjects, sel]);
-  const marksQ = useClassMarks(classStudents.map((s) => s.id), sel.grade);
+  const marksQ = useClassMarks(classStudents.map((s) => s.id), sel.grade, year);
   const rows = useMemo(
     () => computeClassResults(classStudents, classSubjects, marksQ.data ?? [], sel.grade, passMark),
     [classStudents, classSubjects, marksQ.data, sel.grade, passMark],

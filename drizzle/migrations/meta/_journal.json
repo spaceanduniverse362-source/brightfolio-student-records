@@ -36,6 +36,13 @@
       "when": 1796091328112,
       "tag": "0004_student_lockout_and_automatic_school_year",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796175330811,
+      "tag": "0005_preserve_historical_marks_and_security_checks",
+      "breakpoints": true
     }
   ]
 }

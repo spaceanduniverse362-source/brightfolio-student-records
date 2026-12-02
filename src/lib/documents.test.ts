@@ -22,3 +22,11 @@ describe("school document rules", () => {
     expect(ethiopianAcademicYear(new Date("2026-09-10T21:00:00Z"))).toBe("2019 E.C.");
   });
 });
+
+describe("Grade 12 download restrictions", () => {
+  const school = { name: "Burka Harbu Special Secondary School", local: "", principal: "", registrar: "" };
+  it("rejects a Grade 12 roster PDF", async () => {
+    const { rosterPdf } = await import("./pdf");
+    await expect(rosterPdf({ rows: [], subjects: [], period: "annual", grade: 12, section: "A", stream: "natural", academicYear: "2019 E.C.", passMark: 50, school })).rejects.toThrow("Grade 12 receives transcripts");
+  });
+});
